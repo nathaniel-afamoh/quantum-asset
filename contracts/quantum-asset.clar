@@ -100,3 +100,111 @@
   ;; Returns list of all portfolio IDs owned by a specific user
   (default-to (list) (map-get? UserPortfolios user))
 )
+
+(define-read-only (get-protocol-info)
+  ;; Returns current protocol configuration and statistics
+  (ok {
+    owner: (var-get protocol-owner),
+    total-portfolios: (var-get portfolio-counter),
+    protocol-fee: (var-get protocol-fee),
+  })
+)
+
+(define-read-only (calculate-rebalance-status (portfolio-id uint))
+  ;; Analyzes portfolio rebalancing requirements and timing
+  (let (
+      (portfolio (unwrap! (get-portfolio portfolio-id) ERR-INVALID-PORTFOLIO))
+      (total-value (get total-value portfolio))
+      (blocks-since-rebalance (- stacks-block-height (get last-rebalanced portfolio)))
+    )
+    (ok {
+      portfolio-id: portfolio-id,
+      total-value: total-value,
+      blocks-since-rebalance: blocks-since-rebalance,
+      needs-rebalance: (> blocks-since-rebalance REBALANCE-COOLDOWN-BLOCKS),
+      active: (get active portfolio),
+    })
+  )
+)
+
+;; PRIVATE UTILITY FUNCTIONS
+
+(define-private (validate-token-id
+    (portfolio-id uint)
+    (token-id uint)
+  )
+  ;; Validates that token ID exists within the specified portfolio bounds
+  (let (
+      (portfolio (unwrap! (get-portfolio portfolio-id) false))
+      (token-count (get token-count portfolio))
+    )
+    (and
+      (< token-id MAX-TOKENS-PER-PORTFOLIO)
+      (< token-id token-count)
+      true
+    )
+  )
+)
+
+(define-private (validate-percentage (percentage uint))
+  ;; Ensures percentage value is within valid basis points range (0-10000)
+  (and
+    (>= percentage u0)
+    (<= percentage BASIS-POINTS)
+  )
+)
+
+(define-private (validate-portfolio-percentages (percentages (list 10 uint)))
+  ;; Validates that all percentages in portfolio allocation are valid
+  (fold check-percentage-validity percentages true)
+)
+
+(define-private (check-percentage-validity
+    (current-percentage uint)
+    (valid bool)
+  )
+  ;; Helper function to validate individual percentage values
+  (and valid (validate-percentage current-percentage))
+)
+
+(define-private (add-to-user-portfolios
+    (user principal)
+    (portfolio-id uint)
+  )
+  ;; Adds new portfolio ID to user's portfolio tracking list
+  (let (
+      (current-portfolios (get-user-portfolios user))
+      (new-portfolio-list (append current-portfolios portfolio-id))
+    )
+    (match (as-max-len? new-portfolio-list u20)
+      updated-portfolios (begin
+        (map-set UserPortfolios user updated-portfolios)
+        (ok true)
+      )
+      ERR-USER-STORAGE-FAILED
+    )
+  )
+)
+
+(define-private (initialize-portfolio-asset
+    (index uint)
+    (token principal)
+    (percentage uint)
+    (portfolio-id uint)
+  )
+  ;; Initializes a single asset within a portfolio with specified allocation
+  (if (>= percentage u0)
+    (begin
+      (map-set PortfolioAssets {
+        portfolio-id: portfolio-id,
+        token-id: index,
+      } {
+        target-percentage: percentage,
+        current-amount: u0,
+        token-address: token,
+      })
+      (ok true)
+    )
+    ERR-INVALID-TOKEN
+  )
+)
