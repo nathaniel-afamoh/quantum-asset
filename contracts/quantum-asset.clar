@@ -280,3 +280,65 @@
     (ok true)
   )
 )
+
+(define-public (update-portfolio-allocation
+    (portfolio-id uint)
+    (token-id uint)
+    (new-percentage uint)
+  )
+  ;; Updates target allocation percentage for a specific asset in portfolio
+  (let (
+      (portfolio (unwrap! (get-portfolio portfolio-id) ERR-INVALID-PORTFOLIO))
+      (asset (unwrap! (get-portfolio-asset portfolio-id token-id) ERR-INVALID-TOKEN))
+    )
+    ;; Authorization and validation checks
+    (asserts! (is-eq tx-sender (get owner portfolio)) ERR-NOT-AUTHORIZED)
+    (asserts! (validate-percentage new-percentage) ERR-INVALID-PERCENTAGE)
+    (asserts! (validate-token-id portfolio-id token-id) ERR-INVALID-TOKEN-ID)
+
+    ;; Update asset allocation
+    (map-set PortfolioAssets {
+      portfolio-id: portfolio-id,
+      token-id: token-id,
+    }
+      (merge asset { target-percentage: new-percentage })
+    )
+
+    (ok true)
+  )
+)
+
+(define-public (deactivate-portfolio (portfolio-id uint))
+  ;; Deactivates a portfolio, preventing further operations
+  (let ((portfolio (unwrap! (get-portfolio portfolio-id) ERR-INVALID-PORTFOLIO)))
+    (asserts! (is-eq tx-sender (get owner portfolio)) ERR-NOT-AUTHORIZED)
+
+    (map-set Portfolios portfolio-id (merge portfolio { active: false }))
+
+    (ok true)
+  )
+)
+
+;; PROTOCOL ADMINISTRATION
+
+(define-public (initialize-protocol (new-owner principal))
+  ;; Initializes protocol with new owner (one-time setup function)
+  (begin
+    (asserts! (is-eq tx-sender (var-get protocol-owner)) ERR-NOT-AUTHORIZED)
+    (asserts! (not (is-eq new-owner tx-sender)) ERR-NOT-AUTHORIZED)
+
+    (var-set protocol-owner new-owner)
+    (ok true)
+  )
+)
+
+(define-public (update-protocol-fee (new-fee uint))
+  ;; Updates protocol fee (only callable by protocol owner)
+  (begin
+    (asserts! (is-eq tx-sender (var-get protocol-owner)) ERR-NOT-AUTHORIZED)
+    (asserts! (<= new-fee u500) ERR-INVALID-PERCENTAGE) ;; Max 5% fee
+
+    (var-set protocol-fee new-fee)
+    (ok true)
+  )
+)
